@@ -4,6 +4,10 @@ import {stepAero,stepBrakes} from './thermals.js'
 import {bank,clamp,curve,grade,heading,mix,smooth,tunnelShade,LENGTH} from './route.js'
 
 const {abs,atan,atan2,cos,exp,max,min,sign,sin,sqrt,tanh}=Math
+// Arcade drift tuning. Flip DRIFT to false to restore stock handling.
+const DRIFT=true
+// Drift tuning (found with a headless sweep): rear grip, throttle kick, tail push, yaw stability.
+const T={rear:.7,kick:.35,push:6,stab:.35,str:.22,spinK:.5,front:1.12}
 export const damp=(a,b,g,t)=>mix(a,b,1-exp(-g*t))
 const GRAVITY=9.81
 // Distances in metres, inertia per kg in m², redline speeds by gear in km/h.
@@ -164,7 +168,7 @@ export function resetChassis(s){
 // banked curve changes this tangent even with both wheels pointed straight.
 export function stepChassis(s,input,dt){
   const cfg=setup[s.carId],car=lineup[s.carId]
-  const auto=s.autopilot,tour=s.assist==='tour'
+  const auto=s.autopilot,tour=s.assist==='tour'&&!DRIFT
   const pilot=auto||tour
   const hand=s.wrecked?0:clamp(+input.hand||0,0,1)
   const turn=s.wrecked?0:clamp(+input.turn||0,-1,1)
@@ -199,7 +203,9 @@ export function stepChassis(s,input,dt){
   const ride=sampleRide(s,cfg,dt,speed,cy,sy,weightF,g)
   const [drive,brake,resistance]=powertrain(s,cfg,dt)
   const capacity=coefficient*g*(1-lateralTransfer)
-  const front=capacity*ride.front,rear=capacity*ride.rear,grip=front+rear
+  const driftOn=DRIFT&&!auto
+  const kick=driftOn?smooth(.35,1,s.throttle)*smooth(8,28,speed):0
+  const front=capacity*ride.front*(driftOn?T.front:1),rear=capacity*ride.rear*(driftOn?T.rear-T.kick*kick:1),grip=front+rear
   const a=cfg.wb*(1-cfg.front),b=cfg.wb*cfg.front
   const dir=u<-.01?-1:1
   const beta=atan2(v,max(2.4,speed))
@@ -210,11 +216,11 @@ export function stepChassis(s,input,dt){
   // Timed sectors deliberately leave most of each turn to the driver.
   const feed=auto?1:s.racing?(tour ? .281:.143):(tour ? .889:.436)
   const rFeed=preview*u*feed/max(.82,1-s.l*preview)
-  const straighten=clamp(speed*.53,.06,pilot?3.92:2.89)
+  const straighten=clamp(speed*.53,.06,pilot?3.92:2.89)*(driftOn?T.str:1)
   const headingError=clamp(course,-.47,.47)
-  const aimAssist=reverse?0:(rFeed-straighten*headingError)
+  const aimAssist=reverse?0:((driftOn?.35:1)*rFeed-straighten*headingError)
   const demand=(s.angle+s.alignment)*inputMax*dir+(1-.727*s.hand)*aimAssist
-  const target=clamp(demand,-inputMax*1.215,inputMax*1.215)
+  const target=clamp(demand,-inputMax*(driftOn?1.9:1.215),inputMax*(driftOn?1.9:1.215))
   const low=1-smooth(3,10,speed)
   // Geometric lock, slip compensation, then a stabilizing rack correction.
   const kinematic=atan(cfg.wb*target/max(.61,speed))*dir
@@ -269,13 +275,14 @@ export function stepChassis(s,input,dt){
   const imbalance=clamp(split,-splitLimit,splitLimit)
   const roadMoment=(dir*ride.pull+imbalance*ride.track*.5)*(pilot ? .283:.555)*smooth(2,9,speed)
   const yawMoment=(a*fy-b*fy1+roadMoment)/cfg.inertia
-  const stability=((pilot?3.83:2.47)+4.78*brake)*(1-.878*s.hand)*smooth(3,13,speed)
+  const stability=((pilot?3.83:2.47)+4.78*brake)*(1-.878*s.hand)*smooth(3,13,speed)*(driftOn?T.stab:1)
   const yawSafe=clamp(grip/max(6,speed),.138,2.1)
   const counter=beta*stability*(1.62+smooth(.07,.184,abs(beta))*2.21)
   const corrective=clamp((target-r)*stability+counter,-3.83,3.83)
-  const spin=clamp((abs(r)-yawSafe*1.24)*5.58,0,6.6)*sign(r)
-  const yawAcc=yawMoment+corrective-spin*(1-.63*s.hand)
-  const maxSpin=auto ? .32:.986
+  const spin=clamp((abs(r)-yawSafe*(driftOn?2.6:1.24))*5.58,0,6.6)*sign(r)*(driftOn?T.spinK:1)
+  const push=driftOn?-sign(s.angle)*kick*abs(s.angle)*T.push:0
+  const yawAcc=yawMoment+corrective-spin*(1-.63*s.hand)+push*(1+.5*s.hand)
+  const maxSpin=auto ? .32:driftOn?1.32:.986
   // Stability control arrests a developing spin before the car can face
   // backwards in this road corridor, but leaves the driven axle free to slip.
   const arrest=smooth(maxSpin*.561,maxSpin,abs(s.yaw))*smooth(.2,3,speed)

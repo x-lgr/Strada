@@ -3,6 +3,7 @@ import {clamp,smooth} from './route.js'
 const {abs,min,max,sin,exp}=Math
 const wheelLabels=['Front left','Front right','Rear left','Rear right']
 export const rupture=.902
+const NO_BLOWOUT=true
 
 // All corners have independent histories. A slow puncture can be driven
 // gently. Flexing a soft casing under load fatigues the sidewall and a
@@ -38,6 +39,11 @@ function ruptureWheel(s,w,i,cause,speed,load){
 // Return quickly on healthy wheels. In particular speed alone, rain,
 // transient kerb contacts, ordinary cornering and braking never burst a tyre.
 export function stepCasing(s,w,i,dt,speed,load,move){
+  if(NO_BLOWOUT){
+    if(s.tyreDamage)s.tyreDamage[i]=0
+    w.burst=false;w.treadHeat=0;w.fatigue=0;w.abrasion=0;w.pressure=1;w.leak=0;w.shred=0;w.hammer=0
+    return
+  }
   let damage=s.tyreDamage?.[i]||0
   const rear=i>1
   const lock=rear?s.hand||0:0

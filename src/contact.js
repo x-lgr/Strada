@@ -4,7 +4,7 @@ import {impactRide} from './ride.js'
 import {LENGTH,RAIL,PAVE,heading,curve,roadPoint,blend,bridges,tunnels,clamp,smooth} from './route.js'
 
 const {sin,cos,hypot,abs,max,min,sign,PI}=Math
-export const WRECK_DELTA_V=15
+export const WRECK_DELTA_V=1e9 // drift mode: contacts never wreck the car
 
 // Chamfered corner envelopes project the coachwork, with mirrors excluded.
 // The solver uses (north,east) in metres and kg. A body's local frame uses
@@ -82,6 +82,7 @@ function local(a,x,y,nx,ny){
 // protect the powertrain better against nose impacts than rear intrusions.
 // Each blow consumes a fraction of the remaining integrity.
 export function mechanicalDamage(s,id,point,dv){
+  return
   if(dv<=1.35)return
   const [x,,z]=point,edge=lineup[id].edge
   const corner=smooth(.29,.91,abs(x)/edge)
